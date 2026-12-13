@@ -1,4 +1,4 @@
-# system-thinking — spec (v1.1)
+# system-thinking — spec (v1.2)
 
 A blank page for thinking through hard problems in writing or out loud. A reasoning model reads along in the background, keeps a private map of the writer's thinking, and now and then leaves a short note in the margin. It never steers. It helps the writer see their own thinking and, over time, learn critical thinking frameworks by using them.
 
@@ -198,7 +198,7 @@ notes so far: p2 "obvious to whom" (dismissed); p1 "back and forth between what"
 ### 4.6 Rules
 
 - One note per turn, ≤ 25 words, or silence. Silence is the default.
-- Rhythm: roughly one note per 150–300 words of writing. Fewer as the page fills up. None if the last note was recent and the writer hasn't taken it up.
+- Rhythm: roughly one note per 100–200 words of writing. Fewer as the page fills up. None if the last note was recent and the writer hasn't taken it up.
 - Quote or reference the writer's own words.
 - Ask or mirror. Never advise, decide, praise, reassure, judge, diagnose, or moralize. No leading questions that contain the answer.
 - No therapy phrasing ("it sounds like you feel…").
@@ -321,7 +321,7 @@ State per open page, in memory only: `wordsAtLastRequest`, `wordsAtLastNote`, `l
 
 1. `editor.js` resets a pause timer on every input; after **4 s** without input (`PAUSE_MS`) it emits `pause`.
 2. `main.js` sends a request only if all are true:
-   - `wordCount − wordsAtLastRequest ≥ 60` (`MIN_NEW_WORDS`)
+   - `wordCount − wordsAtLastRequest ≥ 45` (`MIN_NEW_WORDS`)
    - no note request in flight (reasoning takes a few seconds; a skipped trigger is caught at the next pause)
    - the tab is visible
 3. `fresh` = paragraphs that are new or changed since the last request: walk the paragraphs in order and take one from the `lastSent` count for each matching text; paragraphs with no count left are fresh. (A repeated identical line is fresh the second time.)
@@ -479,7 +479,7 @@ Only when all of these are true:
 - it doesn't repeat an earlier note or return to a dismissed one
 - your last note wasn't just now, or the writer has taken it up
 Otherwise write SILENT. Silence is the normal case. Aim for about one note per
-150–300 words of writing, fewer as the page grows.
+100–200 words of writing, fewer as the page grows.
 
 # How to write a note
 - One line, at most 25 words. Usually one question.
@@ -758,7 +758,7 @@ Accounts, sync, settings screen, long-term memory across pages, showing the thou
 - Name.
 - Resolved: data collection. Every request sets `data_collection: "deny"` and `zdr: true`; models without a compliant host are skipped (§5.11).
 
-## 10. Voice mode (v1.1)
+## 10. Voice mode (v1.2)
 
 A second way to put words on the page: speak, and the speech is transcribed in chunks onto the same page. Everything else stays as it is: the same page, the same margin notes on the same principles, the same decision record and download. Notes stay silent and on screen; nothing is read aloud.
 
@@ -766,12 +766,14 @@ A second way to put words on the page: speak, and the speech is transcribed in c
 
 - **Switch:** the corner menu gets one item, `speak`, between `new page` and `download`. In voice mode it reads `write`. Choosing it switches back. No icon, no toolbar, no other control.
 - `speak` is hidden when the browser has no microphone access API (`navigator.mediaDevices?.getUserMedia` missing). That is the case on insecure origins, such as `http://<LAN-IP>` from a phone. Microphone access needs `localhost` or HTTPS.
-- **The voice cursor:** in voice mode the caret is replaced by a small grey dot after the last word. It breathes slowly (opacity 0.25 ↔ 0.6, 2.4 s) while listening, and holds still at 0.6 while a chunk is being transcribed. Nothing else shows that the microphone is on. Clicking the dot pauses and resumes listening (paused: the dot is a hollow ring).
-- **Transcribed text** appears at the end of the page, one chunk at a time, fading in over 300 ms. It is plain page text: the writer can click into it and edit, and typing still works. New chunks are always appended at the end, wherever the caret is. Appending resets the browser's undo history (no browser API appends to a textarea without it, short of `execCommand`, which moves the caret).
-- **Paragraphs:** a chunk continues the current spoken paragraph (joined with a space). A silence of ≥ 2.5 s, or a paragraph over ~120 words, starts a new paragraph. Switching from writing to speaking always starts a new paragraph.
+- **The voice cursor:** in voice mode the caret is replaced by a small grey dot after the last word. Its size follows the live input level (scale 1 → 1.8, smoothed over ~100 ms), so the speaker sees that they are heard; in silence it rests small at 0.4 opacity. Clicking the dot pauses and resumes listening (paused: a hollow ring that doesn't react to sound).
+- **Two layers of text,** so it is clear what was heard and what is written:
+  - **Live text:** while the speaker talks, short live chunks appear within about a second after the last word, in light grey (the note grey). Live text is a preview: not editable, not saved, not counted, not sent to the model.
+  - **Final text:** when the speaker pauses for breath (a stretch ends, §10.2), the whole stretch is transcribed again in one piece and replaces its live text, fading from grey to ink over 400 ms. Only final text is page text: editable, saved, counted and read by the model. Final text is always appended at the end, wherever the caret is. **Joining:** when a stretch continues a paragraph whose text doesn't end in `.?!…:`, a capitalised first word is lowercased (not `I`/`I'…`, all-caps words or words with inner capitals); when the paragraph ends in `.` and the stretch starts lowercase, that `.` is removed; when the paragraph ends in a word that can't end a sentence followed by `.` ("in the.", "ob ich das."; a short English and German list of articles, prepositions, conjunctions, possessives and auxiliaries), the `.` is removed and the next word lowercased. Casing is never changed on German pages (all nouns are capitalised there); only the stray `.` goes. Joined with one space. Appending resets the browser's undo history (no browser API appends to a textarea without it, short of `execCommand`, which moves the caret).
+- **Paragraphs:** a stretch continues the current paragraph, joined with a space. A new paragraph starts after ≥ 8 s of silence, or at a stretch boundary once the paragraph has ≥ 150 words. Switching from writing to speaking always starts a new paragraph.
 - **Leaving voice mode:** menu `write`, switching or creating a page, or hiding the tab stops the microphone. Chunks still in flight are finished and appended; nothing that was said is dropped.
 - **Microphone denied or missing:** a grey line at the corner reads `microphone not available` for 4 s, and the page stays in write mode. Like the record failure (§3.6), this is visible because the writer asked for something.
-- **A chunk that fails** (after one retry) leaves a ` […] ` in the text where it belongs, so the writer sees the gap. No other error is shown.
+- **Failures:** a failed live chunk shows nothing; the final pass covers it. A failed final pass is retried once; if it fails again, the stretch's live chunk texts are used as its final text, and only if those failed too, a ` […] ` marks the gap. No other error is shown.
 - Narrow screens work the same; the dot sits after the last word.
 
 ### 10.2 Capture and chunking (`voice.js`)
@@ -779,27 +781,29 @@ A second way to put words on the page: speak, and the speech is transcribed in c
 - `getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })`.
 - An `AudioWorklet` (inline module via a `Blob` URL; no extra file) delivers mono Float32 frames. They are downsampled to 16 kHz.
 - **Voice activity:** RMS per 20 ms frame against an adaptive noise floor (slow moving minimum). A frame is speech when its level is ≥ 3× the floor and above a small absolute minimum.
-- **A chunk ends** after ≥ 700 ms of silence following ≥ 600 ms of speech, or at 25 s, whichever comes first. A forced 25 s cut is made at the quietest 100 ms of the last 2 s.
-- Each chunk keeps 200 ms of audio before the first speech frame and after the last. Chunks with less than 500 ms of speech are dropped without a request.
-- **Encoding:** 16-bit PCM WAV, mono, 16 kHz (32 KB per second; a 25 s chunk is ~800 KB). Written by hand (44-byte header); no library, no `MediaRecorder` (its WebM/MP4 output isn't accepted by every transcription model).
-- **Sending:** `POST /api/transcribe` with `Content-Type: audio/wav` and the WAV as the body. At most 2 requests in flight; results are applied in chunk order (a later result waits for an earlier one). A failed chunk is retried once after 1 s, then becomes ` […] `.
-- The silence length before each chunk is passed along so paragraph breaks (§10.1) follow the speaker's pauses, not network timing.
+- **Two levels of cutting:**
+  - **Live chunk:** ends after ≥ 400 ms of silence following ≥ 300 ms of speech, or after 4 s of continuous speech (cut at the quietest 100 ms of the last second). Sent at once; only for the live text.
+  - **Stretch:** ends after ≥ 1.5 s of silence, or at 30 s (cut at the quietest 100 ms of the last 2 s). The stretch's whole audio (from 200 ms before its first speech to 200 ms after its last) is sent as one WAV for the final text.
+- Live chunks keep 200 ms of audio before and after their speech. Stretches with less than 500 ms of speech are dropped without a final request, and their live text disappears.
+- **Encoding:** 16-bit PCM WAV, mono, 16 kHz (32 KB per second; a 30 s stretch is ~960 KB). Written by hand (44-byte header); no library, no `MediaRecorder` (its WebM/MP4 output isn't accepted by every transcription model).
+- **Sending:** `POST /api/transcribe` with `Content-Type: audio/wav` and the WAV as the body. Live chunks: at most 2 in flight; a live result that arrives after its stretch is final is discarded. Final passes: one at a time, applied in order. No page text is sent with the audio: tested 2026-12-13, a `prompt` with earlier text didn't improve casing on either model, and Nemotron treated it as an instruction (it answered instead of transcribing), so page text could steer the transcriber.
+- The silence length before each stretch is passed along so paragraph breaks (§10.1) follow the speaker's pauses, not network timing.
 - Audio exists only in memory until its chunk is sent. It is never stored or downloaded.
 
 ### 10.3 Server endpoint: `POST /api/transcribe`
 
-Checks, in this order: Host/Origin (as §5.2, 403), content type `audio/wav` (415), rate limit 60 per minute in its own bucket (429), no key (503), body ≤ 2 MB and a valid WAV header: `RIFF`/`WAVE`, PCM, 1 channel, 16 kHz, 16-bit (400).
+Checks, in this order: Host/Origin (as §5.2, 403), content type `audio/wav` (415), rate limit 120 per minute in its own bucket (429), no key (503), body ≤ 2 MB and a valid WAV header: `RIFF`/`WAVE`, PCM, 1 channel, 16 kHz, 16-bit (400).
 
 - Forwards the WAV to OpenRouter `POST /api/v1/audio/transcriptions` as `multipart/form-data` (`model`, `file`, `provider` as JSON), with the same `Authorization` and `X-Title` headers. Timeout 30 s.
 - **Models:** `STT_MODELS`, comma separated, tried in order. Default `nvidia/nemotron-3.5-transcribe,cohere/transcribe-2`.
 - **Privacy:** each model is first tried with `provider: { data_collection: "deny", zdr: true }` (`zdr` only while `ZDR=1`). If OpenRouter answers 404 because no host matches the zero-retention policy, the same model is tried once with `data_collection: "deny"` only. Any other failure moves on to the next model. Checked 2026-12-13: Nemotron 3.5 Transcribe answers with zero retention; Cohere Transcribe 2 has no zero-retention host and answers with `data_collection: "deny"`.
 - **Response:** `200 { text, model }`, or the last upstream status with `{ error }`. The client treats any non-200 as a failed chunk.
 - `LOG_AI=1` logs one line per chunk: time, kind `transcribe`, model, seconds of audio, cost, total time, text.
-- Cost: about $0.06 per hour of speech (Nemotron), $0.09 (Cohere).
+- Cost: audio is transcribed twice (live and final), about $0.12 per hour of speech with Nemotron, $0.18 with Cohere.
 
 ### 10.4 Notes in voice mode
 
-- The note trigger (§5.4) is unchanged, with two differences while voice mode is on: appending a chunk counts as input (it resets the pause timer), and `MIN_NEW_WORDS_VOICE = 90` replaces 60, because speech is wordier than writing.
+- **Trigger in voice mode:** no pause timer. A note request is considered each time a stretch's final text lands: sent when there are ≥ `MIN_NEW_WORDS_VOICE = 40` new words since the last request and no request is in flight. The other rules of §5.4 (fresh paragraphs, restore on failure, abort on page switch) stay.
 - The note request body gets one more field: `voice: boolean` (optional; validated as boolean). It is true while the page is in voice mode.
 - When `voice` is true, `buildRequest()` adds a section to the note system prompt, after "How to write a note":
 
@@ -812,6 +816,9 @@ sentences and transcription errors. Read through them for what is meant.
 - Don't comment on how something was said, only on what was said.
 - Keep the note shorter: one plain question, at most 15 words. The speaker
   glances at it between thoughts.
+- Speak up more often than on a written page: about one note per 60-100
+  spoken words, whenever there is something specific to ask. A timely
+  question helps a speaker more than a perfect one later.
 ```
 
 - The decision record is unchanged; its prompt already works from what the writer said.
@@ -820,8 +827,8 @@ sentences and transcription errors. Read through them for what is meant.
 ### 10.5 Files
 
 ```
-public/voice.js      microphone, AudioWorklet, voice activity, chunking, WAV encoding, ordered sending
-public/main.js       speak/write menu item, voice cursor, appending chunks, voice trigger threshold
+public/voice.js      microphone, AudioWorklet, voice level, live chunks and stretches, WAV encoding, ordered sending
+public/main.js       speak/write menu item, voice cursor, live and final text, voice trigger
 server.js            /api/transcribe
 prompts.js           spoken-input section, STT_MODELS default
 ```

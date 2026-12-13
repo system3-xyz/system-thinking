@@ -5,13 +5,13 @@ import { createNotes, placeNote } from './notes.js';
 import { createRecord } from './record.js';
 import { streamChat } from './llm.js';
 import * as store from './store.js';
-import { startVoice } from './voice.js';
+import { startVoice, smoothJoin } from './voice.js';
 
 const PAUSE_MS = 4000;
-const MIN_NEW_WORDS = 60;
-const MIN_NEW_WORDS_VOICE = 90;
-const VOICE_NEW_PARA_SILENCE_MS = 2500;
-const VOICE_MAX_PARA_WORDS = 120;
+const MIN_NEW_WORDS = 45;
+const MIN_NEW_WORDS_VOICE = 40;
+const VOICE_NEW_PARA_SILENCE_MS = 8000;
+const VOICE_MAX_PARA_WORDS = 150;
 // long pages (§5.4)
 const LONG_PAGE_WORDS = 8000;
 const HEAD_WORDS = 1000;
@@ -289,7 +289,8 @@ window.addEventListener('pointerdown', revealCorner, { passive: true });
 
 /**
  * @typedef {{ handle: Awaited<ReturnType<typeof startVoice>>, pg: import('./store.js').Page, newPara: boolean,
- *   paraWords: number, chain: Promise<void>, active: boolean }} VoiceSession
+ *   paraWords: number, chain: Promise<void>, active: boolean,
+ *   live: Map<number, { text: string, silenceBefore: number, forced: boolean }> }} VoiceSession
  */
 /** @type {VoiceSession | null} */
 let voice = null;
@@ -337,15 +338,16 @@ async function enterVoice() {
   if (view !== 'page') showPage();
   const pg = page;
   /** @type {VoiceSession} */
-  const sess = { handle: /** @type {any} */ (null), pg, newPara: true, paraWords: 0, chain: Promise.resolve(), active: true };
+  const sess = { handle: /** @type {any} */ (null), pg, newPara: true, paraWords: 0, chain: Promise.resolve(), active: true, live: new Map() };
   try {
     sess.handle = await startVoice({
-      onChunkText: (c) => applyChunk(sess, c),
+      onLive: (c) => { sess.live.set(c.id, c); showLive(sess); },
+      onFinal: (c) => applyFinal(sess, c),
       onState: (st) => {
         if (voice !== sess) return;
         vdot.classList.toggle('listening', st === 'listening');
-        vdot.classList.toggle('transcribing', st === 'transcribing');
         vdot.classList.toggle('paused', st === 'paused');
+        if (st === 'paused') { vdot.style.transform = ''; vdot.style.opacity = ''; }
       },
     });
   } catch {
@@ -359,6 +361,7 @@ async function enterVoice() {
   vdot.hidden = false;
   vdot.classList.remove('transcribing', 'paused'); // left over from the previous session
   vdot.classList.add('listening');
+  startLevelLoop();
   document.body.classList.add('voice');
   updateCaretClass();
   placeVoiceDot();
@@ -373,60 +376,101 @@ function leaveVoice() {
   notes.layout();
   vdot.hidden = true;
   document.body.classList.remove('voice', 'caret-hidden');
+  vdot.style.transform = '';
+  vdot.style.opacity = '';
   sess.handle.stop();
 }
 
-/** @param {VoiceSession} sess @param {{ text: string, silenceBefore: number, failed: boolean }} c */
-function applyChunk(sess, c) {
-  sess.chain = sess.chain.then(() => (sess.pg.id === page.id ? appendLive(sess, c) : appendStored(sess, c)));
+/** Dot size follows the input level: a CSS transform, written at most once per animation frame, no layout. */
+let levelRaf = 0;
+function startLevelLoop() {
+  if (levelRaf) return;
+  const tick = () => {
+    levelRaf = 0;
+    const sess = voice;
+    if (!sess) return;
+    if (!sess.handle.isPaused()) {
+      const lv = sess.handle.level();
+      vdot.style.transform = `scale(${(1 + 0.8 * Math.min(1, lv)).toFixed(3)})`;
+      vdot.style.opacity = (0.4 + 0.4 * Math.min(1, lv)).toFixed(3);
+    }
+    levelRaf = requestAnimationFrame(tick);
+  };
+  levelRaf = requestAnimationFrame(tick);
 }
 
-/** Joins a chunk to the text: new paragraph after a long pause or a long paragraph, else a space. */
+/** Does text from a stretch start a new paragraph? (§10.1) */
+function startsParagraph(sess, c) {
+  if (sess.newPara) return true;
+  if (c.forced) return false;
+  return c.silenceBefore >= VOICE_NEW_PARA_SILENCE_MS || sess.paraWords >= VOICE_MAX_PARA_WORDS;
+}
+
+/** Grey preview of the stretches still waiting for their final text. */
+function showLive(sess) {
+  if (sess.pg.id !== page.id) return;
+  const items = [...sess.live.values()].filter((c) => c.text);
+  if (!items.length) { editor.setLive(null); return; }
+  const newLine = startsParagraph(sess, items[0]);
+  const follow = $('field').getBoundingClientRect().bottom < window.innerHeight * 1.2;
+  editor.setLive(items.map((c) => c.text).join(' '), newLine);
+  editor.flush();
+  if (follow) editor.scrollToEnd();
+}
+
+/** @param {VoiceSession} sess @param {{ id: number, text: string, silenceBefore: number, forced: boolean, failed: boolean }} c */
+function applyFinal(sess, c) {
+  sess.live.delete(c.id);
+  sess.chain = sess.chain.then(() => {
+    if (sess.pg.id === page.id) { appendLive(sess, c); showLive(sess); } else return appendStored(sess, c);
+  });
+}
+
+/**
+ * Joins final text to the page: new paragraph after a long pause or a long paragraph, else a space, with the
+ * casing/full-stop smoothing of voice.js. Returns what to append and how many trailing characters to drop first.
+ * @returns {{ add: string, drop: number, text: string }}
+ */
 function joinChunk(sess, current, c) {
-  const startNew = sess.newPara || c.silenceBefore >= VOICE_NEW_PARA_SILENCE_MS || sess.paraWords > VOICE_MAX_PARA_WORDS;
+  if (!c.text) return { add: '', drop: 0, text: '' };
+  const startNew = startsParagraph(sess, c);
   sess.newPara = false;
   const w = countWords(c.text);
   sess.paraWords = startNew ? w : sess.paraWords + w;
-  if (current === '' ) return c.text;
-  if (startNew) return (current.endsWith('\n') ? '' : '\n') + c.text;
-  return (/\s$/.test(current) ? '' : ' ') + c.text;
+  if (current === '') return { add: c.text, drop: 0, text: c.text };
+  if (startNew) return { add: (current.endsWith('\n') ? '' : '\n') + c.text, drop: 0, text: c.text };
+  const line = current.slice(current.lastIndexOf('\n') + 1);
+  if (line.trim() === '') return { add: c.text, drop: 0, text: c.text };
+  const tw = current.length - current.trimEnd().length;
+  const r = smoothJoin(line, c.text);
+  if (r.dropDot) return { add: ' ' + r.text, drop: tw + 1, text: r.text };
+  return { add: (tw ? '' : ' ') + r.text, drop: 0, text: r.text };
 }
 
-/** @param {VoiceSession} sess @param {{ text: string, silenceBefore: number, failed: boolean }} c */
+/** @param {VoiceSession} sess @param {{ text: string, silenceBefore: number, forced: boolean }} c */
 function appendLive(sess, c) {
-  const followed = editor.endOfText();
-  const wasVisible = $('field').getBoundingClientRect().top + followed.y < window.innerHeight;
-  const add = joinChunk(sess, editor.value(), c);
-  const start = editor.appendText(add);
+  const { add, drop, text } = joinChunk(sess, editor.value(), c);
+  // follow the end only if it (or the live text) was on screen; don't pull a reader back down
+  const wasVisible = $('field').getBoundingClientRect().top + editor.endOfText().y < window.innerHeight;
+  editor.setLive(null);
+  if (!add) return;
+  const start = editor.appendText(add, drop);
   editor.flush();
-  fadeIn(start, start + add.length);
+  editor.greyFade(start + add.length - text.length, start + add.length);
   updateCaretClass();
   if (wasVisible) editor.scrollToEnd();
+  if (voice) maybeRequestNote(MIN_NEW_WORDS_VOICE);
 }
 
-/** Page was left while chunks were in flight: append to the stored page. */
+/** Page was left while stretches were in flight: append to the stored page. */
 async function appendStored(sess, c) {
   if (deletedIds.has(sess.pg.id)) return;
   let p = await store.getPage(sess.pg.id);
   if (!p) p = { ...sess.pg, text: '', notes: [], createdAt: sess.pg.createdAt }; // never stored: now it is not empty
-  p.text += joinChunk(sess, p.text, c);
+  const j = joinChunk(sess, p.text, c);
+  p.text = (j.drop ? p.text.slice(0, -j.drop) : p.text) + j.add;
   p.updatedAt = Date.now();
   await store.putPage(p);
-}
-
-/** New text fades in over 300 ms: veils in the page colour over its mirror rects, fading out. */
-function fadeIn(start, end) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const veils = editor.rectsFor(start, end).map((r) => {
-    const v = document.createElement('div');
-    v.className = 'veil';
-    v.style.cssText = `left:${r.x - 1}px;top:${r.y - 4}px;width:${r.w + 2}px;height:${r.h + 8}px`;
-    $('overlay').append(v);
-    return v;
-  });
-  if (!veils.length) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => veils.forEach((v) => { v.style.opacity = '0'; })));
-  setTimeout(() => veils.forEach((v) => v.remove()), 450);
 }
 
 // ---------- keyboard ----------
@@ -525,12 +569,18 @@ function sentNotes(all) {
 // ---------- note trigger (§5.4) ----------
 
 function onPause() {
+  if (voice) return; // in voice mode notes are considered when a final text lands, not on a pause timer
+  maybeRequestNote(MIN_NEW_WORDS);
+}
+
+/** @param {number} minWords */
+function maybeRequestNote(minWords) {
   if (view !== 'page') return;
   const t = trigger;
   if (t.inFlight) return;
   if (document.visibilityState !== 'visible') return;
   if (noteAiOff || Date.now() < t.retryAt) return;
-  if (editor.words() - t.wordsAtLastRequest < (voice ? MIN_NEW_WORDS_VOICE : MIN_NEW_WORDS)) return;
+  if (editor.words() - t.wordsAtLastRequest < minWords) return;
   requestNote();
 }
 

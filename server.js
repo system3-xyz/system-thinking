@@ -15,7 +15,7 @@ const UPSTREAM = process.env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/cha
 const LOG_AI = process.env.LOG_AI === '1'
 const MAX_BODY = 600 * 1024
 const MAX_AUDIO = 2 * 1024 * 1024
-const RATE_LIMIT = { chat: 30, transcribe: 60 } // calls per minute, server-wide, one bucket each
+const RATE_LIMIT = { chat: 30, transcribe: 120 } // calls per minute, server-wide, one bucket each
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

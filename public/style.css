@@ -163,20 +163,30 @@ button {
   border: 1.5px solid var(--grey);
   pointer-events: auto;
   cursor: pointer;
-  opacity: 0.6;
+  opacity: 0.4;
+  will-change: transform, opacity;
 }
 .vdot::after { content: ""; position: absolute; inset: -12px; }
-.vdot.listening { animation: breathe 2.4s ease-in-out infinite; }
-.vdot.transcribing { opacity: 0.6; }
-.vdot.paused { background: transparent; opacity: 0.6; }
-@keyframes breathe { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.6; } }
-.veil {
+.vdot.paused { background: transparent; opacity: 0.6 !important; transform: none !important; }
+#mirror .live { color: var(--grey); }
+.greycopy {
   position: absolute;
-  background: var(--bg);
+  top: 0;
+  left: 0;
+  width: 100%;
+  z-index: 2;
   pointer-events: none;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 4;
+  color: transparent;
   opacity: 1;
-  transition: opacity 300ms ease;
+  transition: opacity 400ms ease;
 }
+.greycopy .g { color: var(--grey); }
 body.caret-hidden #text { caret-color: transparent; }
 #notice {
   position: fixed;

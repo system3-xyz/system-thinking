@@ -2,7 +2,7 @@
 // Nothing in here is ever sent to the browser.
 import { randomBytes } from 'node:crypto'
 
-export const PROMPT_VERSION = 'v1.1'
+export const PROMPT_VERSION = 'v1.2'
 
 export const TIMEOUT_MS = { note: 45_000, record: 180_000 }
 
@@ -72,7 +72,7 @@ Only when all of these are true:
 - it doesn't repeat an earlier note or return to a dismissed one
 - your last note wasn't just now, or the writer has taken it up
 Otherwise write SILENT. Silence is the normal case. Aim for about one note per
-150–300 words of writing, fewer as the page grows.
+100–200 words of writing, fewer as the page grows.
 
 # How to write a note
 - One line, at most 25 words. Usually one question.
@@ -145,6 +145,9 @@ sentences and transcription errors. Read through them for what is meant.
 - Don't comment on how something was said, only on what was said.
 - Keep the note shorter: one plain question, at most 15 words. The speaker
   glances at it between thoughts.
+- Speak up more often than on a written page: about one note per 60-100
+  spoken words, whenever there is something specific to ask. A timely
+  question helps a speaker more than a perfect one later.
 
 `
 
