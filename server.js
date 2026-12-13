@@ -244,7 +244,8 @@ function writeLog(log, started) {
 
 const hosts = allowedHosts()
 const server = http.createServer((req, res) => {
-  const { pathname } = new URL(req.url, 'http://x')
+  let pathname
+  try { pathname = new URL(req.url, 'http://x').pathname } catch { res.writeHead(400).end(); return }
   if (pathname === '/api/chat' && req.method === 'POST') {
     chat(req, res, hosts).catch((err) => {
       console.error(err)

@@ -1,5 +1,5 @@
 // Run fixtures against the model from the terminal, with the same request the server builds.
-//   node --env-file-if-exists=.env.local scripts/try.js fixtures/05-converging.txt [--model id] [--effort level]
+//   node --env-file-if-exists=.env.local scripts/try.js fixtures/04-converging.txt [--model id] [--effort level]
 //   node --env-file-if-exists=.env.local scripts/try.js fixtures/
 import fs from 'node:fs'
 import path from 'node:path'

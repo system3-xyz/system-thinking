@@ -271,7 +271,7 @@ Then `server.js` calls `buildRequest(kind, body, env)` from `prompts.js`. It ret
   - `zdr: true`: zero data retention, only hosts that keep nothing at all (`ZDR=0` turns it off).
   - `quantizations`: skips heavily compressed hosts (fp4, int4 and similar), which are cheaper but weaker at subtle reading.
   - `sort: "throughput"`: reasoning makes output speed matter more than price.
-- `models`: OpenRouter tries the next model if the first fails or is rate-limited. This is how the free model falls back to its paid version (§5.11). Whether it also falls back when the filters leave no host is checked in step 2.
+- `models`: OpenRouter tries the next model if the first fails or is rate-limited. This is how the free model falls back to its paid version (§5.11). It also falls back when the privacy settings leave a model with no host (observed 2026-12-13: a model without a zero-retention host returned 404 alone and was skipped inside a `models` list).
 - `reasoning.effort` is always set. Reasoning models often default to `max`, which would make notes slow. `max_tokens` leaves room for reasoning at the chosen effort.
 - `exclude: true` keeps the reasoning out of the stream. The browser never sees it (it can quote the system prompt).
 - Headers to OpenRouter: `Authorization: Bearer $OPENROUTER_API_KEY`, `X-Title: system-thinking`.
@@ -286,7 +286,7 @@ Then `server.js` calls `buildRequest(kind, body, env)` from `prompts.js`. It ret
 - **Static files:** serves `public/` only. The request path is decoded and resolved, and it must stay inside `public/`; otherwise 404. Only `.html`, `.css`, `.js`, `.svg`, `.ico` files are served. `/` serves `index.html`. This keeps `.env.local` and `logs/` unreachable.
 - **No key at startup:** a warning is printed and the server starts anyway; `/api/chat` returns 503. Writing works without AI.
 - **Address:** listens on `127.0.0.1` by default and prints `http://localhost:PORT`. Always open that exact address: pages are stored per address, so `localhost` and `127.0.0.1` would each show different pages. `HOST=0.0.0.0` makes it reachable from a phone on the same network (anyone on that network can then use the key).
-- **`LOG_AI=1`:** collects the streamed text and the final `usage` chunk, then appends one line to `logs/ai.jsonl`: time, kind, model that answered, prompt version, time to first token, total time, tokens (incl. reasoning), cost, full output. Contains journal text; `logs/` is gitignored.
+- **`LOG_AI=1`** (off by default in `.env.example`)**:** collects the streamed text and the final `usage` chunk, then appends one line to `logs/ai.jsonl`: time, kind, model that answered, prompt version, time to first token, total time, tokens (incl. reasoning), cost, full output. Contains journal text; `logs/` is gitignored.
 
 ### 5.3 Client streaming (`llm.js`)
 
@@ -677,7 +677,7 @@ Run before every prompt change is used: `node --env-file-if-exists=.env.local sc
 
 - **No build step, no dependencies.** No `package.json`, no `node_modules`, no bundler. The browser loads the files as written.
 - **Browser code:** plain JavaScript as native ES modules. Optional type checking in the editor via `// @ts-check` and JSDoc; no compiler. Plain CSS with variables for light/dark.
-- **Server:** `server.js` (~180 lines, Node built-ins only: `http`, `fs`, `path`, `os`, `crypto`, `fetch`). Serves `public/`, handles `/api/chat`. Node ≥ 22.9 (dev machine has v22.23).
+- **Server:** `server.js` (~260 lines, Node built-ins only: `http`, `fs`, `path`, `os`, `fetch`; `prompts.js` uses `crypto`). Serves `public/`, handles `/api/chat`. Node ≥ 22.9.
 - **Start:** `node --watch --env-file-if-exists=.env.local server.js`, then open the printed `http://localhost:8080`. `--watch` restarts the server when `server.js` or `prompts.js` changes. `--env-file-if-exists` lets the server start without `.env.local` (no AI). After edits to `public/`, refresh the browser.
 
 **Editor: `<textarea>` with a mirror layer.**
@@ -723,7 +723,7 @@ RECORD_EFFORT=high
 ZDR=1
 PORT=8080
 HOST=127.0.0.1
-LOG_AI=1
+LOG_AI=0
 # OPENROUTER_URL=https://openrouter.ai/api/v1/chat/completions
 ```
 

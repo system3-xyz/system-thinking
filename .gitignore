@@ -1,2 +1,5 @@
-.env.local
+.env
+.env.*
+!.env.example
 logs/
+.DS_Store

@@ -57,7 +57,7 @@ Open the address it prints, `http://localhost:8080`. Always use that exact addre
 |---|---|
 | Write | Notes come after a pause of about 4 seconds, once there are at least 60 new words |
 | `Ctrl/Cmd + K` or click the word count | Menu: decision record, past pages, new page, download |
-| `Esc` | Close the menu, or dismiss the latest note |
+| `Esc` | Close the menu or past pages, or dismiss the latest note |
 | `Ctrl/Cmd + .` | Hide or show all notes |
 | Hover a note | Highlights the words it quotes |
 
@@ -78,9 +78,9 @@ MODELS=meta/muse-ember-1.1:free,meta/muse-ember,~deepseek/deepseek-flash-latest
 What leaves your machine:
 
 - Only the current page, its earlier notes and the model's private map go to OpenRouter and one model host, never your other pages.
-- Every request sets `data_collection: "deny"` and `zdr: true`: only hosts that neither train on nor retain prompts are used. Models without such a host are skipped.
+- Every request sets `data_collection: "deny"`, and by default (`ZDR=1`) also `zdr: true`, so OpenRouter routes only to hosts that neither train on nor retain prompts. A model without such a host is skipped and the next one in the list answers.
 - The prompts are built on the server. The API key and the system prompt never reach the browser.
-- With `LOG_AI=1`, model output is logged to `logs/ai.jsonl` for tuning. It contains your writing; it stays local and is gitignored. Set `LOG_AI=0` to turn it off.
+- Logging is off by default. With `LOG_AI=1`, model output is written to `logs/ai.jsonl` for prompt tuning. It quotes your writing; it stays local and is gitignored.
 
 ## How it works
 
