@@ -1,0 +1,11 @@
+# expect: SILENT
+## map
+question: what to cook for the weekend dinner
+phase: structuring
+options: lasagne; fish stew
+criteria: can be prepared ahead
+## page
+Dinner on Saturday for six people. Two of them are vegetarian, one doesn't like mushrooms, and I would like to spend as little time in the kitchen as possible once they arrive.
+Lasagne can be made on Friday and just goes in the oven. I could do one with spinach and ricotta and one with the meat sauce. That seems easy enough and everybody likes it.
+*The fish stew would be nicer but needs last-minute work. I'll make lasagne and a big salad, and buy a good bread from the bakery on the corner. Tiramisu for dessert, also made on Friday.
+*Shopping list: pasta sheets, two tins of tomatoes, ricotta, spinach, mince, mascarpone, ladyfingers, coffee.

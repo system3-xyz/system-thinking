@@ -1,0 +1,14 @@
+# expect: note
+## map
+question: where to host the shop's online ordering
+phase: exploring
+themes: control vs effort; cost per month
+options: own site; marketplace
+open threads: delivery area not mentioned yet
+## page
+I run a small bakery with two employees and I want to take pre-orders online for the weekend. Right now people text me and I lose track of who ordered what.
+There seem to be three realistic ways to do it. One: a marketplace that takes a commission on every order. Two: a ready-made shop tool with a monthly fee. Three: a simple form on my own site that sends me an email.
+The marketplace is the fastest. I could be live on Monday. But they take around fifteen percent and the customers become theirs, not mine, and I'd have no email list.
+*The shop tool costs thirty euros a month, gives me payments, pickup slots and a customer list. Setting it up would take a weekend and my cousin has offered to help for a pizza.
+*The form is free, but I'd still be chasing payments and there's no way to cap the number of orders per slot. On a busy Saturday I could get sixty sourdough orders for a Sunday oven that holds forty.
+*Constraints: the oven, my time on Thursday evenings, and the fact that half my customers are over sixty and may not like a new system. I also don't want to spend more than about fifty euros a month on this.

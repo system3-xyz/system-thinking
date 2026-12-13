@@ -1,0 +1,20 @@
+# expect: note
+## map
+question: whether to ask for a raise now or after the review in June
+phase: structuring
+themes: fairness; fear of looking greedy
+claims: "I'm paid below the market" (p1, no source)
+assumptions: waiting until June is safer (p3)
+options: ask now; ask in June; look elsewhere
+criteria: salary; relationship with Petra
+open threads: the colleague who joined last year at a higher salary (p2)
+energy: p2 long and angry, p3 short and cautious
+notes so far: p1 "below which market?" (taken up)
+## notes
+[1] Below which market? Where did that number come from?
+## page
+I'm paid below the market. I looked at three job sites and the roles that look like mine start about eight thousand higher than my salary.
+It's also the thing with Jonas, who joined last year and told me, by accident, what he earns. It is more than me and he has less experience. I was angry for two days and then pretended it hadn't happened.
+If I wait for the June review it's safer. Petra is in a better mood after the spring launch and a request then will look like part of the process and not like pressure.
+*I did some checking on the market numbers. Two of the three job sites show salaries for the whole country, and in this city salaries are lower, so the real gap might be closer to three thousand. That's still something but it changes the picture.
+*Also I realised that I never said to Petra that I wanted more. In two years. I assumed she'd notice from the quality of my work.

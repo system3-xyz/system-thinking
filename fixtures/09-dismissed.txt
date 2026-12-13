@@ -1,0 +1,16 @@
+# expect: note
+## map
+question: whether to keep the allotment garden
+phase: clarifying
+themes: time; guilt about waste
+claims: "I never have time for it" (p2)
+patterns: "never" in p2, p4
+notes so far: p2 "never, really?" (dismissed)
+## notes
+[2] You wrote 'never' about time. Never, really? (dismissed)
+## page
+The allotment costs ninety euros a year and I went there maybe five times last summer. The shed needs a new roof and the beds are full of weeds. I should either give it up or take it seriously.
+I never have time for it. Work eats the weekdays and on Saturdays I want to do nothing. That's just how it is at the moment.
+My neighbour Aysel offered to take over half of it, which would be a relief in one way. But then it wouldn't be mine anymore and I'd have to ask her whenever I wanted to plant something.
+*What I actually liked last summer was the evenings in June when I sat there with a beer and the tomatoes were not yet ripe. That's the thing I'd miss. Not the work.
+*On the other side, there is a waiting list of eleven people, and giving up the plot feels like throwing away something that other people would use properly.

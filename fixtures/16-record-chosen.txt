@@ -1,0 +1,20 @@
+# expect: record
+## map
+question: whether to move to Lisbon for the new job
+phase: deciding
+themes: money vs people; fear of regret
+assumptions: the job can't be done remotely (p4, never questioned)
+options: move; stay; ask for remote
+criteria: salary; friends nearby
+## notes
+[2] You named money twice and people three times. Which one is the move about?
+[4] How do you know the job can't be done remotely?
+## page
+I keep saying the move is about money, but every time I picture the new city I think about the people I'd leave behind.
+The job in Lisbon pays about a quarter more and the company is better known. The offer is real, with a deadline of the end of the month.
+My friends here are the ones I call when something goes wrong. My partner works from home and could in theory come along, but she has said she doesn't want to leave her mother who is getting older.
+The job is on site, as far as I know. I never actually asked whether it could be done remotely, because I assumed the answer.
+Options: take the job and move, stay in my current job, or ask the Lisbon company about remote work and see what they say.
+What matters to me is enough money to feel secure, being near people I love, and not looking back in ten years and wishing I'd tried.
+I think I'm going to stay. The extra money doesn't change my life, and the people do. I'll write to the recruiter this week and say no, politely, and ask if they would keep me in mind for remote roles.
+If I'm wrong, I can reapply to this kind of job later, so it is not final in the way that moving would be.

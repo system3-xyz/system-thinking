@@ -1,0 +1,16 @@
+# expect: note
+## map
+question: whether to leave the agency and freelance
+phase: converging
+options: stay; freelance full time; freelance part time
+criteria: income stability; autonomy; time with kids
+assumptions: first clients will come through the old network (p3)
+notes so far: p3 "who exactly" (taken up)
+## notes
+[3] Which clients, by name, would you call first?
+## page
+I've decided. I'm going to hand in my notice at the agency at the end of March and start freelancing in April.
+The money works if I land two retainers by June. I have eight months of savings, which is more buffer than most people I know had when they started. My partner is on board and her salary covers the rent.
+I already have three people who said they'd hire me, one of them a former client who asked me at a conference whether I was available. None of this is signed, but it isn't nothing.
+*The thing I haven't worked out is health insurance. In Germany it's a different system for the self-employed and I don't know how much it will cost me. I'll find out next week.
+*First step: tell my boss on the fourth of March, after the pitch we're all working on is done. I don't want to leave in the middle of it. I also want to write down the three people's names and send each a short email before I say anything at work.

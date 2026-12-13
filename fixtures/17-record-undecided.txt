@@ -1,0 +1,17 @@
+# expect: record
+## map
+question: whether to renovate the flat or sell it
+phase: structuring
+themes: effort vs money; attachment
+options: renovate; sell as is; rent it out
+criteria: money; stress; time
+open threads: partner's view not mentioned
+## notes
+[3] What would a good outcome look like in two years?
+## page
+The flat needs a new bathroom and probably new windows. We've lived here for eleven years and I don't know if we should invest in it or sell and start over.
+Renovation would cost somewhere between forty and sixty thousand euros according to the one quote we got. That would take most of our savings and we'd live in dust for four months.
+Selling as is would bring in about what we paid plus what the market has done, minus the agent. We'd have a deposit for something smaller, closer to the school.
+Renting it out is the third idea, but then I'd be a landlord and I don't know how I feel about that. The yield wouldn't cover much anyway.
+What I care about is not being stressed, not wasting money, and the kids having a place that feels like home. I'm not sure what comes first.
+I really don't know. Some days I look at the balcony and want to stay forever and other days the cracked tiles make me want to leave tomorrow. I'd like to see a second quote before I decide anything. Maybe also ask someone what the flat would sell for.

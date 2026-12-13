@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-visual">
+<meta name="color-scheme" content="light dark">
+<title>system-thinking</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="page">
+  <div id="view">
+    <div id="field">
+      <div id="mirror" aria-hidden="true"></div>
+      <textarea id="text" rows="1" autofocus aria-label="page"></textarea>
+      <div id="overlay"></div>
+    </div>
+    <div id="record"></div>
+  </div>
+  <div id="list" hidden></div>
+</main>
+<div id="corner">
+  <div id="menu" hidden>
+    <button type="button" data-act="record">decision record</button>
+    <button type="button" data-act="past">past pages</button>
+    <button type="button" data-act="new">new page</button>
+    <button type="button" data-act="download">download</button>
+  </div>
+  <button type="button" id="count" aria-label="menu">0</button>
+</div>
+<div id="strip" hidden></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
