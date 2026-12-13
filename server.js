@@ -4,7 +4,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { buildRequest, modelsLine, PROMPT_VERSION, TIMEOUT_MS } from './prompts.js'
+import { buildRequest, modelsLine, transcribe, checkWav, PROMPT_VERSION, TIMEOUT_MS } from './prompts.js'
 
 const ROOT = import.meta.dirname
 const PUBLIC = path.join(ROOT, 'public')
@@ -14,7 +14,8 @@ const KEY = process.env.OPENROUTER_API_KEY
 const UPSTREAM = process.env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions'
 const LOG_AI = process.env.LOG_AI === '1'
 const MAX_BODY = 600 * 1024
-const RATE_LIMIT = 30 // calls per minute, server-wide
+const MAX_AUDIO = 2 * 1024 * 1024
+const RATE_LIMIT = { chat: 30, transcribe: 60 } // calls per minute, server-wide, one bucket each
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -64,12 +65,13 @@ function allowedHosts() {
   return hosts
 }
 
-const calls = []
-function rateLimited() {
+const calls = { chat: [], transcribe: [] }
+function rateLimited(bucket) {
+  const list = calls[bucket]
   const now = Date.now()
-  while (calls.length && calls[0] < now - 60_000) calls.shift()
-  if (calls.length >= RATE_LIMIT) return true
-  calls.push(now)
+  while (list.length && list[0] < now - 60_000) list.shift()
+  if (list.length >= RATE_LIMIT[bucket]) return true
+  list.push(now)
   return false
 }
 
@@ -95,6 +97,7 @@ function validate(b) {
     if (!isInt(n.paragraph, 1) || typeof n.dismissed !== 'boolean') return 'notes: bad item'
   }
   if (map !== null && (typeof map !== 'string' || map.length > 3000)) return 'map: string up to 3000 or null'
+  if (b.voice !== undefined && typeof b.voice !== 'boolean') return 'voice must be a boolean'
   if (b.kind === 'note') {
     if (!isInt(b.wordsSinceLastNote)) return 'wordsSinceLastNote: integer >= 0'
     const sent = new Set(paragraphs.map((p) => p.n))
@@ -103,21 +106,19 @@ function validate(b) {
   return null
 }
 
-// Resolves with the parsed body, or null (after answering 400) when it is too big or not JSON.
-function readJson(req, res) {
+// Resolves with the raw body, or null (after answering 400) when it is bigger than `max`.
+function readBody(req, res, max) {
   return new Promise((resolve) => {
     const chunks = []
     let size = 0
-    const bad = (msg) => { sendJson(res, 400, { error: msg }); resolve(null) }
     req.on('data', (c) => {
       size += c.length
-      if (size > MAX_BODY) { req.removeAllListeners('data'); req.resume(); bad('body too large') }
+      if (size > max) { req.removeAllListeners('data'); req.resume(); sendJson(res, 400, { error: 'body too large' }); resolve(null) }
       else chunks.push(c)
     })
-    req.on('end', () => {
-      if (size > MAX_BODY) return
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { bad('invalid JSON') }
-    })
+    req.on('end', () => { if (size <= max) resolve(Buffer.concat(chunks)) })
+    req.on('error', () => resolve(null))
+    req.on('close', () => { if (!req.complete) resolve(null) })
   })
 }
 
@@ -134,10 +135,12 @@ async function chat(req, res, hosts) {
   if (!originOk(req, hosts)) return sendJson(res, 403, { error: 'forbidden' })
   const type = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
   if (type !== 'application/json') return sendJson(res, 415, { error: 'content type must be application/json' })
-  if (rateLimited()) return sendJson(res, 429, { error: 'too many requests' })
+  if (rateLimited('chat')) return sendJson(res, 429, { error: 'too many requests' })
   if (!KEY) return sendJson(res, 503, { error: 'no API key configured' })
-  const body = await readJson(req, res)
-  if (!body) return
+  const raw = await readBody(req, res, MAX_BODY)
+  if (!raw) return
+  let body
+  try { body = JSON.parse(raw.toString('utf8')) } catch { return sendJson(res, 400, { error: 'invalid JSON' }) }
   const problem = validate(body)
   if (problem) return sendJson(res, 400, { error: problem })
 
@@ -203,6 +206,35 @@ async function chat(req, res, hosts) {
   }
 }
 
+// --- /api/transcribe ---
+
+async function transcribeChunk(req, res, hosts) {
+  if (!originOk(req, hosts)) return sendJson(res, 403, { error: 'forbidden' })
+  const type = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
+  if (type !== 'audio/wav') return sendJson(res, 415, { error: 'content type must be audio/wav' })
+  if (rateLimited('transcribe')) return sendJson(res, 429, { error: 'too many requests' })
+  if (!KEY) return sendJson(res, 503, { error: 'no API key configured' })
+  const wav = await readBody(req, res, MAX_AUDIO)
+  if (!wav) return
+  const problem = checkWav(wav)
+  if (problem) return sendJson(res, 400, { error: problem })
+
+  const started = Date.now()
+  const ctl = new AbortController()
+  res.on('close', () => { if (!res.writableFinished) ctl.abort() })
+  const r = await transcribe(wav, process.env, ctl.signal)
+  if (LOG_AI) {
+    logLine({
+      time: new Date(started).toISOString(), kind: 'transcribe', model: r.model ?? null,
+      seconds: r.usage?.seconds ?? (wav.length - 44) / 32000, cost: r.usage?.cost ?? null,
+      totalMs: Date.now() - started, error: r.ok ? null : r.error, text: r.ok ? r.text : '',
+    })
+  }
+  if (res.destroyed) return
+  if (r.ok) sendJson(res, 200, { text: r.text, model: r.model })
+  else sendJson(res, r.status, { error: r.error })
+}
+
 // Reads one SSE line from the copy of the stream: output text, model, usage.
 function collect(line, log, started) {
   if (!line.startsWith('data:') || line.includes('[DONE]')) return
@@ -232,6 +264,10 @@ function writeLog(log, started) {
     error: log.error,
     output: log.output,
   }
+  logLine(line)
+}
+
+function logLine(line) {
   try {
     fs.mkdirSync(path.join(ROOT, 'logs'), { recursive: true })
     fs.appendFileSync(path.join(ROOT, 'logs', 'ai.jsonl'), JSON.stringify(line) + '\n')
@@ -246,8 +282,8 @@ const hosts = allowedHosts()
 const server = http.createServer((req, res) => {
   let pathname
   try { pathname = new URL(req.url, 'http://x').pathname } catch { res.writeHead(400).end(); return }
-  if (pathname === '/api/chat' && req.method === 'POST') {
-    chat(req, res, hosts).catch((err) => {
+  if ((pathname === '/api/chat' || pathname === '/api/transcribe') && req.method === 'POST') {
+    (pathname === '/api/chat' ? chat : transcribeChunk)(req, res, hosts).catch((err) => {
       console.error(err)
       if (!res.headersSent) sendJson(res, 500, { error: 'server error' })
       else res.end()

@@ -2,7 +2,7 @@
 // Nothing in here is ever sent to the browser.
 import { randomBytes } from 'node:crypto'
 
-export const PROMPT_VERSION = 'v1.0'
+export const PROMPT_VERSION = 'v1.1'
 
 export const TIMEOUT_MS = { note: 45_000, record: 180_000 }
 
@@ -136,6 +136,18 @@ options, criteria, open threads, energy, notes so far.
 Cite paragraphs as p1, p2, …
 `
 
+// Added to the note prompt after "How to write a note" when the page is being spoken (body.voice).
+const VOICE_SECTION = `# Spoken input
+The newest paragraphs are a live transcript of someone thinking out loud.
+Expect filler words (um, like, you know), restarts, repetitions, run-on
+sentences and transcription errors. Read through them for what is meant.
+- Quote the words that carry meaning, never fillers or false starts.
+- Don't comment on how something was said, only on what was said.
+- Keep the note shorter: one plain question, at most 15 words. The speaker
+  glances at it between thoughts.
+
+`
+
 const RECORD_SYSTEM = `Write a decision record for this journal page.
 
 Use only what the writer wrote. Don't add options, reasons or conclusions they
@@ -227,7 +239,8 @@ export function modelsLine(env, models = modelList(env)) {
 export function buildRequest(kind, body, env, models = modelList(env)) {
   const s = SETTINGS[kind]
   const id = randomBytes(6).toString('hex')
-  const system = kind === 'note' ? NOTE_SYSTEM : RECORD_SYSTEM
+  const system = kind === 'record' ? RECORD_SYSTEM
+    : body.voice === true ? NOTE_SYSTEM.replace('# Phases\n', VOICE_SECTION + '# Phases\n') : NOTE_SYSTEM
   const user = kind === 'note' ? noteUser(body, id) : recordUser(body, id)
   return {
     models,
@@ -244,4 +257,68 @@ export function buildRequest(kind, body, env, models = modelList(env)) {
       sort: 'throughput',
     },
   }
+}
+
+// --- speech to text (used by server.js /api/transcribe and scripts/try.js --transcribe) ---
+
+export const DEFAULT_STT_MODELS = 'nvidia/nemotron-3.5-transcribe,cohere/transcribe-2'
+export const STT_TIMEOUT_MS = 30_000
+const sttUrl = (env) =>
+  (env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions').replace(/\/chat\/completions$/, '/audio/transcriptions')
+
+// Valid when it is 16-bit PCM, mono, 16 kHz WAV. Returns an error message or null.
+export function checkWav(buf) {
+  if (buf.length < 44 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WAVE') return 'not a WAV file'
+  for (let i = 12; i + 8 <= buf.length;) { // walk the chunks to find "fmt "
+    const size = buf.readUInt32LE(i + 4)
+    if (buf.toString('latin1', i, i + 4) === 'fmt ' && size >= 16 && i + 24 <= buf.length) {
+      const ok = buf.readUInt16LE(i + 8) === 1 && buf.readUInt16LE(i + 10) === 1 &&
+        buf.readUInt32LE(i + 12) === 16000 && buf.readUInt16LE(i + 22) === 16
+      return ok ? null : 'WAV must be PCM, mono, 16 kHz, 16-bit'
+    }
+    i += 8 + size + (size % 2)
+  }
+  return 'WAV has no fmt chunk'
+}
+
+async function sttCall(wav, model, provider, env, signal) {
+  const form = new FormData()
+  form.append('model', model)
+  form.append('file', new Blob([wav], { type: 'audio/wav' }), 'chunk.wav')
+  form.append('provider', JSON.stringify(provider))
+  const res = await fetch(sttUrl(env), {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'X-Title': 'system-thinking' },
+    body: form,
+    signal,
+  })
+  const text = await res.text()
+  let json = null
+  try { json = JSON.parse(text) } catch {}
+  if (res.ok && typeof json?.text === 'string') return { ok: true, status: 200, text: json.text, model, usage: json.usage ?? null }
+  const e = json?.error
+  return { ok: false, status: res.ok ? 502 : res.status, error: String(e?.message || e || text).slice(0, 200) || 'transcription failed' }
+}
+
+// Tries STT_MODELS in order. Each model first with zero data retention (unless ZDR=0); a 404 means no
+// host matches that policy, so the same model gets one more try with data_collection "deny" only.
+// Never throws. Returns { ok, status, text, model, usage } or { ok: false, status, error }.
+export async function transcribe(wav, env, signal) {
+  const models = (env.STT_MODELS || DEFAULT_STT_MODELS).split(',').map((m) => m.trim()).filter(Boolean)
+  const all = AbortSignal.any([AbortSignal.timeout(STT_TIMEOUT_MS), ...(signal ? [signal] : [])])
+  let last = { ok: false, status: 502, error: 'no transcription model configured' }
+  for (const model of models) {
+    try {
+      const policies = env.ZDR === '0' ? [{ data_collection: 'deny' }] : [{ data_collection: 'deny', zdr: true }, { data_collection: 'deny' }]
+      for (const provider of policies) {
+        last = await sttCall(wav, model, provider, env, all)
+        if (last.ok) return last
+        if (last.status !== 404) break
+      }
+    } catch (err) {
+      last = { ok: false, status: all.aborted ? 504 : 502, error: all.aborted ? 'timeout' : 'upstream connection lost' }
+      if (all.aborted) break
+    }
+  }
+  return last
 }

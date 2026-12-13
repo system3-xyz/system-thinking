@@ -195,6 +195,61 @@ export function createEditor(o) {
       if (end) ta.setSelectionRange(ta.value.length, ta.value.length);
     },
     cancelPause() { clearTimeout(pauseTimer); },
+    /** Append text at the very end (voice). Keeps the selection; counts as input. Returns the start offset. @param {string} s */
+    appendText(s) {
+      const a = ta.selectionStart;
+      const b = ta.selectionEnd;
+      const wasEnd = a === ta.value.length && a === b;
+      const start = ta.value.length;
+      ta.value += s;
+      if (wasEnd) ta.setSelectionRange(ta.value.length, ta.value.length); else ta.setSelectionRange(a, b);
+      schedule();
+      resetPause();
+      if (o.onInput) o.onInput();
+      return start;
+    },
+    caretAtEnd() { return ta.selectionStart === ta.value.length && ta.selectionEnd === ta.value.length; },
+    /** Where the end of the text is (relative to the field), for the voice dot. */
+    endOfText() {
+      flush();
+      const last = /** @type {HTMLElement | null} */ (mirror.lastElementChild);
+      if (!last) return { x: 0, y: 0, h: 32 };
+      const lineText = ta.value.slice(ta.value.lastIndexOf('\n') + 1);
+      if (lineText === '') return { x: 0, y: last.offsetTop, h: 32 };
+      const fr = field.getBoundingClientRect();
+      const r = document.createRange();
+      r.selectNodeContents(last);
+      const rects = r.getClientRects();
+      const l = rects[rects.length - 1];
+      return l ? { x: l.right - fr.left, y: l.top - fr.top, h: l.height } : { x: 0, y: last.offsetTop, h: 32 };
+    },
+    /** Rects (relative to the field) covering text offsets [start, end), measured in the mirror. @param {number} start @param {number} end */
+    rectsFor(start, end) {
+      flush();
+      /** @type {{ x: number, y: number, w: number, h: number }[]} */
+      const out = [];
+      const fr = field.getBoundingClientRect();
+      const lines = ta.value.split('\n');
+      let idx = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const ls = idx;
+        const le = idx + lines[i].length;
+        idx = le + 1;
+        if (le < start) continue;
+        if (ls > end) break;
+        const a = Math.max(start, ls) - ls;
+        const b = Math.min(end, le) - ls;
+        if (b <= a) continue;
+        const el = mirror.children[i];
+        const tn = el && el.firstChild;
+        if (!tn || el.childNodes.length !== 1 || tn.nodeType !== 3) continue;
+        const r = document.createRange();
+        r.setStart(tn, a);
+        r.setEnd(tn, b);
+        for (const rc of r.getClientRects()) out.push({ x: rc.left - fr.left, y: rc.top - fr.top, w: rc.width, h: rc.height });
+      }
+      return out;
+    },
     paragraphs() { sync(); return cacheParas; },
     words() { sync(); return cacheWords; },
     schedule,

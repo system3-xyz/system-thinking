@@ -229,7 +229,7 @@ function mk(cls, tag = 'div') {
 /**
  * @param {{ editor: ReturnType<typeof import('./editor.js').createEditor>, overlay: HTMLElement, strip: HTMLElement,
  *   getPage: () => { notes: Note[], map?: { text: string, updatedAt: number } },
- *   persist: () => void, newId: () => string, onNoteComplete?: () => void }} o
+ *   persist: () => void, newId: () => string, onNoteComplete?: () => void, dotShift?: (n: number) => number }} o
  */
 export function createNotes(o) {
   const { editor, overlay, strip } = o;
@@ -404,8 +404,15 @@ export function createNotes(o) {
           if (!m) continue;
           const k = seen.get(n) || 0;
           seen.set(n, k + 1);
-          v.dot.style.left = Math.min(m.endX + 8 + k * 15, m.width + 10) + 'px';
-          v.dot.style.top = (m.endY + m.endH / 2 - 4.5) + 'px';
+          const shift = o.dotShift ? o.dotShift(n) : 0;
+          let left = m.endX + 8 + shift + k * 15;
+          let top = m.endY + m.endH / 2 - 4.5;
+          if (left > m.width + 10) { // no room to the right: keep the voice dot's spot clear, drop below it
+            left = Math.min(m.endX + 8 + k * 15, m.width + 10);
+            if (shift) top += 26;
+          }
+          v.dot.style.left = left + 'px';
+          v.dot.style.top = top + 'px';
         }
       } else {
         const ow = overlay.getBoundingClientRect();

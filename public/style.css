@@ -153,6 +153,41 @@ button {
 .dot.old { opacity: 0.4; }
 .dot.gone { opacity: 0; pointer-events: none; transition: opacity var(--fade, 300ms) ease; }
 
+/* voice mode */
+.vdot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--grey);
+  border: 1.5px solid var(--grey);
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.vdot::after { content: ""; position: absolute; inset: -12px; }
+.vdot.listening { animation: breathe 2.4s ease-in-out infinite; }
+.vdot.transcribing { opacity: 0.6; }
+.vdot.paused { background: transparent; opacity: 0.6; }
+@keyframes breathe { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.6; } }
+.veil {
+  position: absolute;
+  background: var(--bg);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 300ms ease;
+}
+body.caret-hidden #text { caret-color: transparent; }
+#notice {
+  position: fixed;
+  right: 1.25rem;
+  bottom: calc(var(--kb, 0px) + 0.9rem + 21px + 0.2rem); /* one line above the count */
+  z-index: 6;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--grey);
+}
+
 /* phone strip */
 #strip {
   position: fixed;

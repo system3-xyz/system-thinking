@@ -5,7 +5,7 @@
 
 # system-thinking
 
-A blank page for thinking through hard problems in writing. A reasoning model reads along in the background and, now and then, leaves one short question in the margin. It never steers. The conclusions stay yours.
+A blank page for thinking through hard problems, in writing or out loud. A reasoning model reads along in the background and, now and then, leaves one short question in the margin. It never steers. The conclusions stay yours.
 
 <p align="center">
   <img src="docs/media/demo.gif" alt="Writing on a blank page; after a pause, a short grey note writes itself into the right margin." width="900">
@@ -25,6 +25,7 @@ The page, notes and record in the screenshots are invented for the demo. The not
 - **Notes in the margin.** After a pause, the model may leave one grey note of up to 25 words beside the paragraph it refers to. Most of the time it stays silent.
 - **It asks, it doesn't advise.** Notes quote your own words, point at contradictions, repeated words and assumptions, and now and then ask the question behind a thinking framework: inversion, pre-mortem, second-order effects, steelman, 10/10/10 and others. The framework's name appears under the note, so over time you learn the frameworks by using them.
 - **A private map.** Each turn, the model rewrites a hidden analysis of the page (the question, options, criteria, patterns) and carries it to the next turn. You never see it; it keeps the notes from starting cold.
+- **Or speak.** Switch to `speak` and think out loud. Your speech is transcribed in short chunks at your natural pauses and lands on the same page, where you can edit it. Notes work the same way, a little shorter, and they quote what you meant, not the ums and restarts. Nothing is read aloud.
 - **Decision record.** On request, a summary of the page in your own words: question, what matters, options, direction, reasoning, risks, open questions. If you haven't chosen a direction, it says "Not decided yet."
 - **Any language.** Notes come back in the language you write in.
 
@@ -49,14 +50,15 @@ Open the address it prints, `http://localhost:8080`. Always use that exact addre
 
 - Without a key, the page works and no notes appear.
 - In OpenRouter, set a monthly credit limit on the key (a few dollars is plenty).
-- To write on a phone on the same network, set `HOST=0.0.0.0` in `.env.local` and open the machine's IP address. Anyone on that network can then use your key.
+- To write on a phone on the same network, set `HOST=0.0.0.0` in `.env.local` and open the machine's IP address. Anyone on that network can then use your key. Speaking needs microphone access, which browsers only allow on `localhost` or HTTPS, so `speak` doesn't appear on the phone this way.
 
 ## Use it
 
 | | |
 |---|---|
 | Write | Notes come after a pause of about 4 seconds, once there are at least 60 new words |
-| `Ctrl/Cmd + K` or click the word count | Menu: decision record, past pages, new page, download |
+| `Ctrl/Cmd + K` or click the word count | Menu: decision record, past pages, new page, speak, download |
+| `speak` / `write` in the menu | Switch between talking and typing. While listening, a small grey dot breathes after the last word; click it to pause |
 | `Esc` | Close the menu or past pages, or dismiss the latest note |
 | `Ctrl/Cmd + .` | Hide or show all notes |
 | Hover a note | Highlights the words it quotes |
@@ -74,20 +76,22 @@ MODELS=meta/muse-ember-1.1:free,meta/muse-ember,~deepseek/deepseek-flash-latest
 - **Meta Muse Ember 1.1** (free variant) answers first. When it is rate-limited, the paid **Muse Ember** takes over, at about $0.03 per 1,500-word page.
 - **DeepSeek Flash, latest** is the last fallback. The `~` id is an OpenRouter alias that always points to the newest DeepSeek Flash, so it stays current without edits.
 - The server prints the active list at startup. Each saved note records the model that wrote it.
+- Speech is transcribed by **NVIDIA Nemotron 3.5 Transcribe** (about $0.06 per hour of speech), with **Cohere Transcribe 2** as fallback (`STT_MODELS`).
 
 What leaves your machine:
 
 - Only the current page, its earlier notes and the model's private map go to OpenRouter and one model host, never your other pages.
-- Every request sets `data_collection: "deny"`, and by default (`ZDR=1`) also `zdr: true`, so OpenRouter routes only to hosts that neither train on nor retain prompts. A model without such a host is skipped and the next one in the list answers.
+- Audio stays in memory only until its chunk is sent for transcription. It is never stored.
+- Every request sets `data_collection: "deny"`, and by default (`ZDR=1`) also `zdr: true`, so OpenRouter routes only to hosts that neither train on nor retain prompts. A model without such a host is skipped and the next one in the list answers. One exception: Cohere Transcribe 2 has no zero-retention host, so when it is used as the transcription fallback it runs with `data_collection: "deny"` only.
 - The prompts are built on the server. The API key and the system prompt never reach the browser.
 - Logging is off by default. With `LOG_AI=1`, model output is written to `logs/ai.jsonl` for prompt tuning. It quotes your writing; it stays local and is gitignored.
 
 ## How it works
 
 ```
-server.js         serves public/, /api/chat: origin check, validation, rate limit, stream proxy
-prompts.js        system prompts, phases, frameworks, model list, buildRequest()
-public/           the page: editor, margin notes, decision record, storage (plain ES modules)
+server.js         serves public/, /api/chat and /api/transcribe: origin check, validation, rate limit, proxy
+prompts.js        system prompts, phases, frameworks, model lists, buildRequest(), transcribe()
+public/           the page: editor, margin notes, decision record, voice capture, storage (plain ES modules)
 scripts/try.js    run prompts against fixtures from the terminal
 fixtures/         invented sample pages with expected outcomes
 SPEC.md           the full specification
@@ -100,6 +104,7 @@ To try prompt changes without the UI:
 ```sh
 node --env-file-if-exists=.env.local scripts/try.js fixtures/                  # all fixtures, with format checks
 node --env-file-if-exists=.env.local scripts/try.js fixtures/04-converging.txt # one page, streamed
+node --env-file-if-exists=.env.local scripts/try.js --transcribe clip.wav      # one 16 kHz mono WAV through transcription
 ```
 
 The specification, including the prompts and the reasoning behind each choice, is in [SPEC.md](SPEC.md).

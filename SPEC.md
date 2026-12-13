@@ -1,6 +1,6 @@
-# system-thinking — spec (v1.0)
+# system-thinking — spec (v1.1)
 
-A blank page for thinking through hard problems in writing. A reasoning model reads along in the background, keeps a private map of the writer's thinking, and now and then leaves a short note in the margin. It never steers. It helps the writer see their own thinking and, over time, learn critical thinking frameworks by using them.
+A blank page for thinking through hard problems in writing or out loud. A reasoning model reads along in the background, keeps a private map of the writer's thinking, and now and then leaves a short note in the margin. It never steers. It helps the writer see their own thinking and, over time, learn critical thinking frameworks by using them.
 
 Working name. Final name: OPEN.
 
@@ -52,6 +52,7 @@ Working name. Final name: OPEN.
                                    decision record
                                    past pages
                                    new page
+                                   speak
                                    download
                                    412
 ```
@@ -65,6 +66,7 @@ Working name. Final name: OPEN.
 | **new page** | Saves the current page, opens an empty one. An empty page is never stored. |
 | **past pages** | Replaces the page view with a list in the same column: first paragraph + date, newest first. Click opens a page. A small `delete` next to each, with confirm. `Esc` returns. |
 | **decision record** | Streams the record in below the page, in grey (§3.6). |
+| **speak** / **write** | Switches between typing and speaking (§10). Hidden where the browser has no microphone access. |
 
 ### 3.3 Margin notes
 
@@ -736,7 +738,7 @@ LOG_AI=0
 
 ## 7. Out of scope
 
-Accounts, sync, settings screen, long-term memory across pages, showing the thought map, mood tracking, streaks, stats, formatting, images, voice input, templates, chat with the AI, fullscreen button.
+Accounts, sync, settings screen, long-term memory across pages, showing the thought map, mood tracking, streaks, stats, formatting, images, storing audio, spoken notes (text-to-speech), templates, chat with the AI, fullscreen button.
 
 ## 8. Build order
 
@@ -748,9 +750,80 @@ Accounts, sync, settings screen, long-term memory across pages, showing the thou
    4. `notes.js`: output parsing, map handling, placement, paced typing, dim/dismiss, highlight, phone dots
 3. **Decision record:** record fixtures pass in `try.js`, `record.js`, menu item, download.
 4. **Tuning:** write real entries, read `logs/ai.jsonl`, adjust prompts, `PAUSE_MS`, `MIN_NEW_WORDS`, effort. Run the model comparisons in §5.11. Most of the product's quality comes from this step.
-5. **Sharing (after v1):** move `/api/chat` and `prompts.js` into a Cloudflare Worker with the key as an encrypted secret, `public/` to Cloudflare Pages, Cloudflare Access (email one-time code, per-person revocable) in front of both, and a per-person rate limit.
+5. **Voice mode (v1.1):** §10.
+6. **Sharing (after v1):** move `/api/chat` and `prompts.js` into a Cloudflare Worker with the key as an encrypted secret, `public/` to Cloudflare Pages, Cloudflare Access (email one-time code, per-person revocable) in front of both, and a per-person rate limit.
 
 ## 9. Open items
 
 - Name.
 - Resolved: data collection. Every request sets `data_collection: "deny"` and `zdr: true`; models without a compliant host are skipped (§5.11).
+
+## 10. Voice mode (v1.1)
+
+A second way to put words on the page: speak, and the speech is transcribed in chunks onto the same page. Everything else stays as it is: the same page, the same margin notes on the same principles, the same decision record and download. Notes stay silent and on screen; nothing is read aloud.
+
+### 10.1 Interface
+
+- **Switch:** the corner menu gets one item, `speak`, between `new page` and `download`. In voice mode it reads `write`. Choosing it switches back. No icon, no toolbar, no other control.
+- `speak` is hidden when the browser has no microphone access API (`navigator.mediaDevices?.getUserMedia` missing). That is the case on insecure origins, such as `http://<LAN-IP>` from a phone. Microphone access needs `localhost` or HTTPS.
+- **The voice cursor:** in voice mode the caret is replaced by a small grey dot after the last word. It breathes slowly (opacity 0.25 ↔ 0.6, 2.4 s) while listening, and holds still at 0.6 while a chunk is being transcribed. Nothing else shows that the microphone is on. Clicking the dot pauses and resumes listening (paused: the dot is a hollow ring).
+- **Transcribed text** appears at the end of the page, one chunk at a time, fading in over 300 ms. It is plain page text: the writer can click into it and edit, and typing still works. New chunks are always appended at the end, wherever the caret is. Appending resets the browser's undo history (no browser API appends to a textarea without it, short of `execCommand`, which moves the caret).
+- **Paragraphs:** a chunk continues the current spoken paragraph (joined with a space). A silence of ≥ 2.5 s, or a paragraph over ~120 words, starts a new paragraph. Switching from writing to speaking always starts a new paragraph.
+- **Leaving voice mode:** menu `write`, switching or creating a page, or hiding the tab stops the microphone. Chunks still in flight are finished and appended; nothing that was said is dropped.
+- **Microphone denied or missing:** a grey line at the corner reads `microphone not available` for 4 s, and the page stays in write mode. Like the record failure (§3.6), this is visible because the writer asked for something.
+- **A chunk that fails** (after one retry) leaves a ` […] ` in the text where it belongs, so the writer sees the gap. No other error is shown.
+- Narrow screens work the same; the dot sits after the last word.
+
+### 10.2 Capture and chunking (`voice.js`)
+
+- `getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })`.
+- An `AudioWorklet` (inline module via a `Blob` URL; no extra file) delivers mono Float32 frames. They are downsampled to 16 kHz.
+- **Voice activity:** RMS per 20 ms frame against an adaptive noise floor (slow moving minimum). A frame is speech when its level is ≥ 3× the floor and above a small absolute minimum.
+- **A chunk ends** after ≥ 700 ms of silence following ≥ 600 ms of speech, or at 25 s, whichever comes first. A forced 25 s cut is made at the quietest 100 ms of the last 2 s.
+- Each chunk keeps 200 ms of audio before the first speech frame and after the last. Chunks with less than 500 ms of speech are dropped without a request.
+- **Encoding:** 16-bit PCM WAV, mono, 16 kHz (32 KB per second; a 25 s chunk is ~800 KB). Written by hand (44-byte header); no library, no `MediaRecorder` (its WebM/MP4 output isn't accepted by every transcription model).
+- **Sending:** `POST /api/transcribe` with `Content-Type: audio/wav` and the WAV as the body. At most 2 requests in flight; results are applied in chunk order (a later result waits for an earlier one). A failed chunk is retried once after 1 s, then becomes ` […] `.
+- The silence length before each chunk is passed along so paragraph breaks (§10.1) follow the speaker's pauses, not network timing.
+- Audio exists only in memory until its chunk is sent. It is never stored or downloaded.
+
+### 10.3 Server endpoint: `POST /api/transcribe`
+
+Checks, in this order: Host/Origin (as §5.2, 403), content type `audio/wav` (415), rate limit 60 per minute in its own bucket (429), no key (503), body ≤ 2 MB and a valid WAV header: `RIFF`/`WAVE`, PCM, 1 channel, 16 kHz, 16-bit (400).
+
+- Forwards the WAV to OpenRouter `POST /api/v1/audio/transcriptions` as `multipart/form-data` (`model`, `file`, `provider` as JSON), with the same `Authorization` and `X-Title` headers. Timeout 30 s.
+- **Models:** `STT_MODELS`, comma separated, tried in order. Default `nvidia/nemotron-3.5-transcribe,cohere/transcribe-2`.
+- **Privacy:** each model is first tried with `provider: { data_collection: "deny", zdr: true }` (`zdr` only while `ZDR=1`). If OpenRouter answers 404 because no host matches the zero-retention policy, the same model is tried once with `data_collection: "deny"` only. Any other failure moves on to the next model. Checked 2026-12-13: Nemotron 3.5 Transcribe answers with zero retention; Cohere Transcribe 2 has no zero-retention host and answers with `data_collection: "deny"`.
+- **Response:** `200 { text, model }`, or the last upstream status with `{ error }`. The client treats any non-200 as a failed chunk.
+- `LOG_AI=1` logs one line per chunk: time, kind `transcribe`, model, seconds of audio, cost, total time, text.
+- Cost: about $0.06 per hour of speech (Nemotron), $0.09 (Cohere).
+
+### 10.4 Notes in voice mode
+
+- The note trigger (§5.4) is unchanged, with two differences while voice mode is on: appending a chunk counts as input (it resets the pause timer), and `MIN_NEW_WORDS_VOICE = 90` replaces 60, because speech is wordier than writing.
+- The note request body gets one more field: `voice: boolean` (optional; validated as boolean). It is true while the page is in voice mode.
+- When `voice` is true, `buildRequest()` adds a section to the note system prompt, after "How to write a note":
+
+```
+# Spoken input
+The newest paragraphs are a live transcript of someone thinking out loud.
+Expect filler words (um, like, you know), restarts, repetitions, run-on
+sentences and transcription errors. Read through them for what is meant.
+- Quote the words that carry meaning, never fillers or false starts.
+- Don't comment on how something was said, only on what was said.
+- Keep the note shorter: one plain question, at most 15 words. The speaker
+  glances at it between thoughts.
+```
+
+- The decision record is unchanged; its prompt already works from what the writer said.
+- `scripts/try.js` reads an optional `# voice: true` line in a fixture and sends `voice: true`. New fixture `18-voice.txt`: a transcript-like page with fillers, expecting a note. `scripts/try.js --transcribe <file.wav>` sends one WAV through the same transcription path and prints model, time and text.
+
+### 10.5 Files
+
+```
+public/voice.js      microphone, AudioWorklet, voice activity, chunking, WAV encoding, ordered sending
+public/main.js       speak/write menu item, voice cursor, appending chunks, voice trigger threshold
+server.js            /api/transcribe
+prompts.js           spoken-input section, STT_MODELS default
+```
+
+`.env.example` gets `STT_MODELS=nvidia/nemotron-3.5-transcribe,cohere/transcribe-2`.

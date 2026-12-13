@@ -3,7 +3,7 @@
 //   node --env-file-if-exists=.env.local scripts/try.js fixtures/
 import fs from 'node:fs'
 import path from 'node:path'
-import { buildRequest, modelList, modelsLine, FRAMEWORKS, PHASES, TIMEOUT_MS } from '../prompts.js'
+import { buildRequest, modelList, modelsLine, transcribe, checkWav, FRAMEWORKS, PHASES, TIMEOUT_MS } from '../prompts.js'
 
 const URL_ = process.env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions'
 const PHASE_IDS = PHASES.map(([id]) => id)
@@ -19,9 +19,10 @@ const flag = (name) => {
 }
 const modelOverride = flag('--model')
 const effortOverride = flag('--effort')
+const wavFile = flag('--transcribe')
 const target = args[0]
-if (!target) {
-  console.error('usage: node scripts/try.js <fixture.txt | fixtures/> [--model <id>] [--effort <level>]')
+if (!target && !wavFile) {
+  console.error('usage: node scripts/try.js <fixture.txt | fixtures/> [--model <id>] [--effort <level>]\n       node scripts/try.js --transcribe <file.wav>')
   process.exit(1)
 }
 if (!process.env.OPENROUTER_API_KEY) {
@@ -38,12 +39,13 @@ const countWords = (text) => {
 }
 
 function parseFixture(file) {
-  const fx = { name: path.basename(file), expect: 'note', wordsSinceLastNote: null, map: null, notes: [], paragraphs: [], fresh: [] }
+  const fx = { name: path.basename(file), expect: 'note', wordsSinceLastNote: null, map: null, voice: false, notes: [], paragraphs: [], fresh: [] }
   let section = null
   for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
     const line = raw.replace(/\r$/, '')
     let m
     if ((m = line.match(/^#\s*expect:\s*(\S+)/))) fx.expect = m[1]
+    else if (/^#\s*voice:\s*true/.test(line)) fx.voice = true
     else if ((m = line.match(/^#\s*words-since-last-note:\s*(\d+)/))) fx.wordsSinceLastNote = Number(m[1])
     else if ((m = line.match(/^##\s+(\w+)\s*$/))) section = m[1]
     else if (section === 'map') fx.map = fx.map === null ? line : fx.map + '\n' + line
@@ -65,7 +67,7 @@ function parseFixture(file) {
 function toBody(fx) {
   const { paragraphs, notes, map } = fx
   if (fx.expect === 'record') return { kind: 'record', paragraphs, notes, map }
-  return { kind: 'note', paragraphs, fresh: fx.fresh, notes, map, wordsSinceLastNote: fx.wordsSinceLastNote }
+  return { kind: 'note', paragraphs, fresh: fx.fresh, notes, map, wordsSinceLastNote: fx.wordsSinceLastNote, ...(fx.voice ? { voice: true } : {}) }
 }
 
 // --- note output parser (the browser has its own in notes.js) ---
@@ -193,6 +195,17 @@ async function table(dir) {
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)))
   for (const row of [head, ...rows]) console.log(row.map((c, i) => c.padEnd(widths[i])).join('  '))
   process.exitCode = rows.some((r) => r[3] !== 'pass') ? 1 : 0
+}
+
+if (wavFile) {
+  const wav = fs.readFileSync(wavFile)
+  const problem = checkWav(wav)
+  if (problem) { console.error(`${wavFile}: ${problem}`); process.exit(1) }
+  const t = Date.now()
+  const r = await transcribe(wav, process.env)
+  if (!r.ok) { console.error(`failed (${r.status}): ${r.error}`); process.exit(1) }
+  console.log(`model: ${r.model}\ntime:  ${secs(Date.now() - t)}\naudio: ${r.usage?.seconds ?? '-'} s, cost ${r.usage?.cost ?? '-'}\n\n${r.text}`)
+  process.exit(0)
 }
 
 console.log(modelsLine(process.env, modelOverride ? [modelOverride] : undefined) + (modelOverride ? '  [--model override]' : ''))

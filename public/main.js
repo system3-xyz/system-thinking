@@ -5,9 +5,13 @@ import { createNotes, placeNote } from './notes.js';
 import { createRecord } from './record.js';
 import { streamChat } from './llm.js';
 import * as store from './store.js';
+import { startVoice } from './voice.js';
 
 const PAUSE_MS = 4000;
 const MIN_NEW_WORDS = 60;
+const MIN_NEW_WORDS_VOICE = 90;
+const VOICE_NEW_PARA_SILENCE_MS = 2500;
+const VOICE_MAX_PARA_WORDS = 120;
 // long pages (§5.4)
 const LONG_PAGE_WORDS = 8000;
 const HEAD_WORDS = 1000;
@@ -59,7 +63,7 @@ const editor = createEditor({
   pauseMs: PAUSE_MS,
   onInput: () => { clearTimeout(saveTimer); saveTimer = window.setTimeout(persist, SAVE_MS); },
   onPause: () => onPause(),
-  onLayout: () => { notes.layout(); updateCorner(); },
+  onLayout: () => { notes.layout(); updateCorner(); placeVoiceDot(); },
 });
 
 const notes = createNotes({
@@ -68,6 +72,7 @@ const notes = createNotes({
   strip: $('strip'),
   getPage: () => page,
   persist: () => { persist(); },
+  dotShift: (n) => (voice && n === editor.paragraphs().length ? 34 : 0),
   newId: store.newId,
   onNoteComplete: () => { trigger.wordsAtLastNote = editor.words(); },
 });
@@ -98,6 +103,7 @@ function multiset(texts, m = new Map()) {
 }
 
 function cancelWork() {
+  leaveVoice();
   editor.cancelPause();
   clearTimeout(saveTimer);
   if (trigger.inFlight) trigger.inFlight.abort();
@@ -132,6 +138,7 @@ function openPage(p, isStored) {
 
 async function newPageAction() {
   closeMenu();
+  leaveVoice();
   if (editor.value().trim() === '' && !stored) { showPage(); return; }
   await persist();
   openPage(store.newPage(), false);
@@ -151,6 +158,7 @@ async function openById(id) {
 
 /** @param {string} id */
 async function deleteById(id) {
+  deletedIds.add(id);
   if (id === page.id) {
     cancelWork();
     await store.deletePage(id);
@@ -165,6 +173,7 @@ async function deleteById(id) {
 
 async function showList() {
   closeMenu();
+  leaveVoice();
   if (view === 'page') pageScroll = window.scrollY;
   await persist();
   const pages = (await store.listPages())
@@ -267,6 +276,7 @@ menu.addEventListener('click', async (e) => {
   if (act === 'record') { if (view !== 'page') showPage(); runRecord(); }
   else if (act === 'past') await showList();
   else if (act === 'new') await newPageAction();
+  else if (act === 'voice') { if (voice) leaveVoice(); else await enterVoice(); }
   else if (act === 'download') { await persist(); store.downloadPage(page); }
 });
 document.addEventListener('pointerdown', (e) => {
@@ -274,6 +284,150 @@ document.addEventListener('pointerdown', (e) => {
 });
 window.addEventListener('pointermove', revealCorner, { passive: true });
 window.addEventListener('pointerdown', revealCorner, { passive: true });
+
+// ---------- voice mode (§10) ----------
+
+/**
+ * @typedef {{ handle: Awaited<ReturnType<typeof startVoice>>, pg: import('./store.js').Page, newPara: boolean,
+ *   paraWords: number, chain: Promise<void>, active: boolean }} VoiceSession
+ */
+/** @type {VoiceSession | null} */
+let voice = null;
+/** Ids of pages deleted this session: late voice chunks for them are dropped. @type {Set<string>} */
+const deletedIds = new Set();
+const voiceBtn = /** @type {HTMLElement} */ (menu.querySelector('[data-act="voice"]'));
+voiceBtn.hidden = !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const vdot = document.createElement('button');
+vdot.type = 'button';
+vdot.className = 'vdot';
+vdot.setAttribute('aria-label', 'pause or resume listening');
+vdot.hidden = true;
+$('overlay').append(vdot);
+vdot.addEventListener('mousedown', (e) => e.preventDefault());
+vdot.addEventListener('click', () => {
+  if (!voice) return;
+  if (voice.handle.isPaused()) voice.handle.resume(); else voice.handle.pause();
+});
+/** @type {number} */
+let noticeTimer = 0;
+
+function showNotice(text) {
+  const n = $('notice');
+  n.textContent = text;
+  n.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => { n.hidden = true; }, 4000);
+}
+
+function updateCaretClass() {
+  document.body.classList.toggle('caret-hidden', !!voice && editor.caretAtEnd());
+}
+document.addEventListener('selectionchange', updateCaretClass);
+
+function placeVoiceDot() {
+  if (!voice || vdot.hidden) return;
+  const p = editor.endOfText();
+  const w = $('field').offsetWidth;
+  vdot.style.left = Math.min(p.x + 8, w + 6) + 'px';
+  vdot.style.top = (p.y + p.h / 2 - 5) + 'px';
+}
+
+async function enterVoice() {
+  if (voice) return;
+  if (view !== 'page') showPage();
+  const pg = page;
+  /** @type {VoiceSession} */
+  const sess = { handle: /** @type {any} */ (null), pg, newPara: true, paraWords: 0, chain: Promise.resolve(), active: true };
+  try {
+    sess.handle = await startVoice({
+      onChunkText: (c) => applyChunk(sess, c),
+      onState: (st) => {
+        if (voice !== sess) return;
+        vdot.classList.toggle('listening', st === 'listening');
+        vdot.classList.toggle('transcribing', st === 'transcribing');
+        vdot.classList.toggle('paused', st === 'paused');
+      },
+    });
+  } catch {
+    showNotice('microphone not available');
+    return;
+  }
+  if (page.id !== pg.id || voice) { sess.handle.stop(); return; }
+  voice = sess;
+  voiceBtn.textContent = 'write';
+  notes.layout();
+  vdot.hidden = false;
+  vdot.classList.remove('transcribing', 'paused'); // left over from the previous session
+  vdot.classList.add('listening');
+  document.body.classList.add('voice');
+  updateCaretClass();
+  placeVoiceDot();
+}
+
+/** Leave voice mode: the microphone stops; chunks in flight are still finished and appended. */
+function leaveVoice() {
+  const sess = voice;
+  if (!sess) return;
+  voice = null;
+  voiceBtn.textContent = 'speak';
+  notes.layout();
+  vdot.hidden = true;
+  document.body.classList.remove('voice', 'caret-hidden');
+  sess.handle.stop();
+}
+
+/** @param {VoiceSession} sess @param {{ text: string, silenceBefore: number, failed: boolean }} c */
+function applyChunk(sess, c) {
+  sess.chain = sess.chain.then(() => (sess.pg.id === page.id ? appendLive(sess, c) : appendStored(sess, c)));
+}
+
+/** Joins a chunk to the text: new paragraph after a long pause or a long paragraph, else a space. */
+function joinChunk(sess, current, c) {
+  const startNew = sess.newPara || c.silenceBefore >= VOICE_NEW_PARA_SILENCE_MS || sess.paraWords > VOICE_MAX_PARA_WORDS;
+  sess.newPara = false;
+  const w = countWords(c.text);
+  sess.paraWords = startNew ? w : sess.paraWords + w;
+  if (current === '' ) return c.text;
+  if (startNew) return (current.endsWith('\n') ? '' : '\n') + c.text;
+  return (/\s$/.test(current) ? '' : ' ') + c.text;
+}
+
+/** @param {VoiceSession} sess @param {{ text: string, silenceBefore: number, failed: boolean }} c */
+function appendLive(sess, c) {
+  const followed = editor.endOfText();
+  const wasVisible = $('field').getBoundingClientRect().top + followed.y < window.innerHeight;
+  const add = joinChunk(sess, editor.value(), c);
+  const start = editor.appendText(add);
+  editor.flush();
+  fadeIn(start, start + add.length);
+  updateCaretClass();
+  if (wasVisible) editor.scrollToEnd();
+}
+
+/** Page was left while chunks were in flight: append to the stored page. */
+async function appendStored(sess, c) {
+  if (deletedIds.has(sess.pg.id)) return;
+  let p = await store.getPage(sess.pg.id);
+  if (!p) p = { ...sess.pg, text: '', notes: [], createdAt: sess.pg.createdAt }; // never stored: now it is not empty
+  p.text += joinChunk(sess, p.text, c);
+  p.updatedAt = Date.now();
+  await store.putPage(p);
+}
+
+/** New text fades in over 300 ms: veils in the page colour over its mirror rects, fading out. */
+function fadeIn(start, end) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const veils = editor.rectsFor(start, end).map((r) => {
+    const v = document.createElement('div');
+    v.className = 'veil';
+    v.style.cssText = `left:${r.x - 1}px;top:${r.y - 4}px;width:${r.w + 2}px;height:${r.h + 8}px`;
+    $('overlay').append(v);
+    return v;
+  });
+  if (!veils.length) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => veils.forEach((v) => { v.style.opacity = '0'; })));
+  setTimeout(() => veils.forEach((v) => v.remove()), 450);
+}
 
 // ---------- keyboard ----------
 
@@ -317,7 +471,7 @@ if (window.visualViewport) {
 updateViewport();
 
 window.addEventListener('pagehide', () => { persist(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persist(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { leaveVoice(); persist(); } });
 
 // ---------- sending: shared helpers ----------
 
@@ -376,7 +530,7 @@ function onPause() {
   if (t.inFlight) return;
   if (document.visibilityState !== 'visible') return;
   if (noteAiOff || Date.now() < t.retryAt) return;
-  if (editor.words() - t.wordsAtLastRequest < MIN_NEW_WORDS) return;
+  if (editor.words() - t.wordsAtLastRequest < (voice ? MIN_NEW_WORDS_VOICE : MIN_NEW_WORDS)) return;
   requestNote();
 }
 
@@ -392,6 +546,7 @@ async function requestNote() {
     const c = left.get(p.text) || 0;
     if (c > 0) left.set(p.text, c - 1); else fresh.push(p.n);
   }
+  /** @type {Record<string, any>} */
   const body = {
     kind: 'note',
     paragraphs: paras,
@@ -400,6 +555,7 @@ async function requestNote() {
     map: pg.map ? pg.map.text : null,
     wordsSinceLastNote: Math.max(0, words - t.wordsAtLastNote),
   };
+  if (voice) body.voice = true;
   const prev = { req: t.wordsAtLastRequest, sent: t.lastSent };
   t.wordsAtLastRequest = words;
   t.lastSent = multiset(paras.map((p) => p.text));
